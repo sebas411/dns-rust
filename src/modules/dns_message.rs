@@ -5,16 +5,8 @@ pub struct DNSMessage {
 }
 
 impl DNSMessage {
-    pub fn _from_bytes(data: &[u8]) -> Self {
-        let header = DNSHeader::_from_bytes(&data[..12]);
-        let question = DNSQuestion::new("", 1, 1);
-        let questions = vec![question];
-        let answer = DNSAnswer::new("", 0, 0, 0, 0, &[0u8; 0]);
-        let answers = vec![answer];
-        Self { header, questions, answers }
-    }
-    pub fn new() -> Self {
-        let mut header = DNSHeader::new();
+    pub fn from_bytes(data: &[u8]) -> Self {
+        let mut header = DNSHeader::from_bytes(&data[..12]);
         let question = DNSQuestion::new("codecrafters.io", 1, 1);
         let questions = vec![question];
         let answer = DNSAnswer::new("codecrafters.io", 1, 1, 300, 4, &vec![8,8,8,8]);
@@ -51,12 +43,25 @@ struct DNSHeader {
 }
 
 impl DNSHeader {
-    fn _from_bytes(_data: &[u8]) -> Self {
-        Self::new()
+    fn from_bytes(data: &[u8]) -> Self {
+        let packet_id = u16::from_be_bytes(data[..2].try_into().unwrap());
+        let opcode = (data[2] & (64 + 32 + 16 + 8)) >> 3;
+        let rd = data[2] & 1 == 1;
+        let rcode;
+        if opcode == 0 {
+            rcode = 0;
+        } else {
+            rcode = 4
+        }
+        let mut me = Self::new(packet_id);
+        me.opcode = opcode;
+        me.rd = rd;
+        me.rcode = rcode;
+        me
     }
-    fn new() -> Self {
+    fn new(packet_id: u16) -> Self {
         Self { 
-            packet_id: 1234,
+            packet_id: packet_id,
             qr_ind: true,
             opcode: 0,
             aa: false,

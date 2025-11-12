@@ -11,7 +11,7 @@ fn main() {
         match udp_socket.recv_from(&mut buf) {
             Ok((size, source)) => {
                 println!("Received {} bytes from {}", size, source);
-                let message = DNSMessage::new();
+                let message = DNSMessage::from_bytes(&buf);
                 let response = message.to_bytes();
                 udp_socket
                     .send_to(&response, source)
