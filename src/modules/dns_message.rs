@@ -1,3 +1,18 @@
+fn parse_domain_name(data: &[u8]) -> String {
+    let mut i = 0;
+    let mut domain_name = String::new();
+    while i < data.len() && data[i] != 0 {
+        if i != 0 {
+            domain_name.push('.');
+        }
+        let section_length = data[i] as usize;
+        let section_string = String::from_utf8(data[i+1..i+1+section_length].to_vec()).unwrap();
+        domain_name.push_str(&section_string);
+        i += section_length + 1;
+    }
+    domain_name
+}
+
 pub struct DNSMessage {
     header: DNSHeader,
     questions: Vec<DNSQuestion>,
@@ -7,9 +22,10 @@ pub struct DNSMessage {
 impl DNSMessage {
     pub fn from_bytes(data: &[u8]) -> Self {
         let mut header = DNSHeader::from_bytes(&data[..12]);
-        let question = DNSQuestion::new("codecrafters.io", 1, 1);
+        let domain_name = parse_domain_name(&data[12..]);
+        let question = DNSQuestion::new(&domain_name, 1, 1);
         let questions = vec![question];
-        let answer = DNSAnswer::new("codecrafters.io", 1, 1, 300, 4, &vec![8,8,8,8]);
+        let answer = DNSAnswer::new(&domain_name, 1, 1, 300, 4, &vec![8,8,8,8]);
         let answers = vec![answer];
         header.qdcount = questions.len() as u16;
         header.ancount = answers.len() as u16;
