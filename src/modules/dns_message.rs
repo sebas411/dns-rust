@@ -1,6 +1,7 @@
 pub struct DNSMessage {
     header: DNSHeader,
     questions: Vec<DNSQuestion>,
+    answers: Vec<DNSAnswer>,
 }
 
 impl DNSMessage {
@@ -8,19 +9,27 @@ impl DNSMessage {
         let header = DNSHeader::_from_bytes(&data[..12]);
         let question = DNSQuestion::new("", 1, 1);
         let questions = vec![question];
-        Self { header, questions }
+        let answer = DNSAnswer::new("", 0, 0, 0, 0, &[0u8; 0]);
+        let answers = vec![answer];
+        Self { header, questions, answers }
     }
     pub fn new() -> Self {
         let mut header = DNSHeader::new();
         let question = DNSQuestion::new("codecrafters.io", 1, 1);
         let questions = vec![question];
+        let answer = DNSAnswer::new("codecrafters.io", 1, 1, 300, 4, &vec![8,8,8,8]);
+        let answers = vec![answer];
         header.qdcount = questions.len() as u16;
-        Self { header, questions }
+        header.ancount = answers.len() as u16;
+        Self { header, questions, answers }
     }
     pub fn to_bytes(&self) -> Vec<u8> {
         let mut message_bytes = self.header.to_bytes();
         for question in &self.questions {
             message_bytes.extend(question.to_bytes());
+        }
+        for answer in &self.answers {
+            message_bytes.extend(answer.to_bytes());
         }
         message_bytes
     }
@@ -86,18 +95,18 @@ impl DNSHeader {
 }
 
 struct DNSQuestion {
-    domain: String,
+    name: String,
     qtype: u16,
     qclass: u16,
 }
 
 impl DNSQuestion {
-    fn new(domain: &str, qtype: u16, qclass: u16) -> Self {
-        Self { domain: domain.into(), qtype, qclass }
+    fn new(name: &str, qtype: u16, qclass: u16) -> Self {
+        Self { name: name.into(), qtype, qclass }
     }
     fn to_bytes(&self) -> Vec<u8> {
         let mut question_bytes = vec![];
-        for section in self.domain.split('.') {
+        for section in self.name.split('.') {
             question_bytes.push(section.bytes().len() as u8);
             question_bytes.extend(section.as_bytes());
         }
@@ -105,5 +114,34 @@ impl DNSQuestion {
         question_bytes.extend(self.qtype.to_be_bytes());
         question_bytes.extend(self.qclass.to_be_bytes());
         question_bytes
+    }
+}
+
+struct DNSAnswer {
+    name: String,
+    atype: u16,
+    aclass: u16,
+    ttl: u32,
+    length: u16,
+    data: Vec<u8>,
+}
+
+impl DNSAnswer {
+    fn new(name: &str, atype: u16, aclass: u16, ttl: u32, length: u16, data: &[u8]) -> Self {
+        Self { name: name.into(), atype , aclass, ttl, length, data: data.to_vec() }
+    }
+    fn to_bytes(&self) -> Vec<u8> {
+        let mut answer_bytes = vec![];
+        for section in self.name.split('.') {
+            answer_bytes.push(section.bytes().len() as u8);
+            answer_bytes.extend(section.as_bytes());
+        }
+        answer_bytes.push(0);
+        answer_bytes.extend(self.atype.to_be_bytes());
+        answer_bytes.extend(self.aclass.to_be_bytes());
+        answer_bytes.extend(self.ttl.to_be_bytes());
+        answer_bytes.extend(self.length.to_be_bytes());
+        answer_bytes.extend(&self.data);
+        answer_bytes
     }
 }
