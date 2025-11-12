@@ -1,18 +1,28 @@
 pub struct DNSMessage {
     header: DNSHeader,
+    questions: Vec<DNSQuestion>,
 }
 
 impl DNSMessage {
     pub fn _from_bytes(data: &[u8]) -> Self {
         let header = DNSHeader::_from_bytes(&data[..12]);
-        Self { header }
+        let question = DNSQuestion::new("", 1, 1);
+        let questions = vec![question];
+        Self { header, questions }
     }
     pub fn new() -> Self {
-        let header = DNSHeader::new();
-        Self { header }
+        let mut header = DNSHeader::new();
+        let question = DNSQuestion::new("codecrafters.io", 1, 1);
+        let questions = vec![question];
+        header.qdcount = questions.len() as u16;
+        Self { header, questions }
     }
     pub fn to_bytes(&self) -> Vec<u8> {
-        self.header.to_bytes()
+        let mut message_bytes = self.header.to_bytes();
+        for question in &self.questions {
+            message_bytes.extend(question.to_bytes());
+        }
+        message_bytes
     }
 }
 
@@ -72,5 +82,28 @@ impl DNSHeader {
         header_bytes.extend(self.arcount.to_be_bytes());
         
         header_bytes
+    }
+}
+
+struct DNSQuestion {
+    domain: String,
+    qtype: u16,
+    qclass: u16,
+}
+
+impl DNSQuestion {
+    fn new(domain: &str, qtype: u16, qclass: u16) -> Self {
+        Self { domain: domain.into(), qtype, qclass }
+    }
+    fn to_bytes(&self) -> Vec<u8> {
+        let mut question_bytes = vec![];
+        for section in self.domain.split('.') {
+            question_bytes.push(section.bytes().len() as u8);
+            question_bytes.extend(section.as_bytes());
+        }
+        question_bytes.push(0);
+        question_bytes.extend(self.qtype.to_be_bytes());
+        question_bytes.extend(self.qclass.to_be_bytes());
+        question_bytes
     }
 }
