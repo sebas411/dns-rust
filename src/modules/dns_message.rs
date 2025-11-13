@@ -1,16 +1,23 @@
-fn parse_domain_name(data: &[u8]) -> String {
-    let mut i = 0;
+fn parse_domain_name(data: &[u8], offset: u16) -> (String, usize) {
+    let mut i = offset as usize;
     let mut domain_name = String::new();
     while i < data.len() && data[i] != 0 {
-        if i != 0 {
+        if i != offset as usize {
             domain_name.push('.');
+        }
+        let is_pointer = data[i] & (128+64) == 128+64;
+        if is_pointer {
+            let offset = u16::from_be_bytes([data[i] &(255-(128+64)), data[i+1]]);
+            domain_name.push_str(&parse_domain_name(data, offset).0);
+            i += 1;
+            break;
         }
         let section_length = data[i] as usize;
         let section_string = String::from_utf8(data[i+1..i+1+section_length].to_vec()).unwrap();
         domain_name.push_str(&section_string);
         i += section_length + 1;
     }
-    domain_name
+    (domain_name, i + 1 - offset as usize)
 }
 
 pub struct DNSMessage {
@@ -21,14 +28,18 @@ pub struct DNSMessage {
 
 impl DNSMessage {
     pub fn from_bytes(data: &[u8]) -> Self {
-        let mut header = DNSHeader::from_bytes(&data[..12]);
-        let domain_name = parse_domain_name(&data[12..]);
-        let question = DNSQuestion::new(&domain_name, 1, 1);
-        let questions = vec![question];
-        let answer = DNSAnswer::new(&domain_name, 1, 1, 300, 4, &vec![8,8,8,8]);
-        let answers = vec![answer];
-        header.qdcount = questions.len() as u16;
-        header.ancount = answers.len() as u16;
+        let header = DNSHeader::from_bytes(&data[..12]);
+        let mut questions = vec![];
+        let mut answers = vec![];
+        let mut current_offset = 12;
+        for _ in 0..header.qdcount {
+            let (domain_name, parsed) = parse_domain_name(data, current_offset);
+            let question = DNSQuestion::new(&domain_name, 1, 1);
+            questions.push(question);
+            let answer = DNSAnswer::new(&domain_name, 1, 1, 300, 4, &vec![8,8,8,8]);
+            answers.push(answer);
+            current_offset += parsed as u16 + 4;
+        }
         Self { header, questions, answers }
     }
     pub fn to_bytes(&self) -> Vec<u8> {
@@ -69,10 +80,13 @@ impl DNSHeader {
         } else {
             rcode = 4
         }
+        let qdcount = u16::from_be_bytes(data[4..6].try_into().unwrap());
         let mut me = Self::new(packet_id);
         me.opcode = opcode;
         me.rd = rd;
         me.rcode = rcode;
+        me.qdcount = qdcount;
+        me.ancount = qdcount;
         me
     }
     fn new(packet_id: u16) -> Self {
