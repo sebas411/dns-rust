@@ -1,3 +1,5 @@
+use std::net::UdpSocket;
+
 fn parse_domain_name(data: &[u8], offset: u16) -> (String, usize) {
     let mut i = offset as usize;
     let mut domain_name = String::new();
@@ -27,7 +29,7 @@ pub struct DNSMessage {
 }
 
 impl DNSMessage {
-    pub fn from_bytes(data: &[u8]) -> Self {
+    pub fn from_bytes(data: &[u8], resolver: Option<&str>) -> Self {
         let header = DNSHeader::from_bytes(&data[..12]);
         let mut questions = vec![];
         let mut answers = vec![];
@@ -35,9 +37,39 @@ impl DNSMessage {
         for _ in 0..header.qdcount {
             let (domain_name, parsed) = parse_domain_name(data, current_offset);
             let question = DNSQuestion::new(&domain_name, 1, 1);
+            // get answer
+            match resolver {
+                Some(resolver_address) => {
+                    // Resolve
+                    let udp_socket = UdpSocket::bind("127.0.0.1:20053").expect("Failed to bind to address");
+                    udp_socket.connect(resolver_address).expect("Failed to connect to resolver.");
+                    let mut buf = [0; 512];
+                    let mut out_header = DNSHeader::from_bytes(&data[..12]);
+                    out_header.ancount = 0;
+                    out_header.qdcount = 1;
+                    out_header.qr_ind = false;
+                    out_header.packet_id = 2012;
+                    let out_questions = vec![question.clone()];
+                    let out_answers = vec![];
+                    let out_message = Self { header: out_header, questions: out_questions, answers: out_answers };
+                    udp_socket.send(&out_message.to_bytes()).expect("Failed to send message to resolver.");
+                    match udp_socket.recv(&mut buf) {
+                        Ok(size) => {
+                            println!("Received {} bytes from resolver.", size);
+                            let answer = DNSAnswer::from_bytes(&buf[12..]);
+                            answers.push(answer);
+                        },
+                        Err(e) => {
+                            eprintln!("Error receiving data: {}", e);
+                        }
+                    }
+                },
+                None => {
+                    let answer = DNSAnswer::new(&domain_name, 1, 1, 300, 4, &vec![8,8,8,8]);
+                    answers.push(answer);
+                }
+            }
             questions.push(question);
-            let answer = DNSAnswer::new(&domain_name, 1, 1, 300, 4, &vec![8,8,8,8]);
-            answers.push(answer);
             current_offset += parsed as u16 + 4;
         }
         Self { header, questions, answers }
@@ -129,6 +161,7 @@ impl DNSHeader {
     }
 }
 
+#[derive(Debug, Clone)]
 struct DNSQuestion {
     name: String,
     qtype: u16,
@@ -162,6 +195,19 @@ struct DNSAnswer {
 }
 
 impl DNSAnswer {
+    fn from_bytes(data: &[u8]) -> Self {
+        let mut current_offset: usize = 0;
+        let (_, parsed) = parse_domain_name(data, current_offset as u16);
+        current_offset += parsed + 4;
+        let (name, parsed) = parse_domain_name(data, current_offset as u16);
+        current_offset += parsed;
+        let atype = u16::from_be_bytes(data[current_offset..current_offset+2].try_into().unwrap());
+        let aclass = u16::from_be_bytes(data[current_offset+2..current_offset+4].try_into().unwrap());
+        let ttl = u32::from_be_bytes(data[current_offset+4..current_offset+8].try_into().unwrap());
+        let length = u16::from_be_bytes(data[current_offset+8..current_offset+10].try_into().unwrap());
+        let data = data[current_offset+10..current_offset+10+length as usize].to_vec();
+        Self::new(&name, atype, aclass, ttl, length, &data)
+    }
     fn new(name: &str, atype: u16, aclass: u16, ttl: u32, length: u16, data: &[u8]) -> Self {
         Self { name: name.into(), atype , aclass, ttl, length, data: data.to_vec() }
     }
